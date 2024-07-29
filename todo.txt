@@ -1,0 +1,64 @@
+golangci-lint
+
+Wget Clone Project Requirements
+Objective
+Recreate some functionalities of wget using a compiled language (e.g., C, Rust, Go).
+Core Functionalities
+
+Download a file given a URL
+Download a single file and save it under a different name
+Download and save the file in a specific directory
+Set the download speed, limiting the rate speed of a download
+Download a file in the background
+Download multiple files simultaneously, reading from a file containing multiple download links asynchronously
+Download an entire website, mirroring a website (main feature)
+
+Usage
+The program should accept a URL as an argument:
+Copy$ go run . https://example.com/file.jpg
+Output
+The program should display:
+
+Start time (yyyy-mm-dd hh:mm:ss format)
+Request status (e.g., 200 OK)
+Content size (in bytes and rounded to MB/GB)
+File name and save path
+Progress bar with:
+
+Amount downloaded (KiB or MiB)
+Download percentage
+Remaining time
+
+
+Finish time
+
+Flags
+
+-B: Download in background, output to "wget-log"
+-O=<filename>: Save file under a different name
+-P=<path>: Specify save directory
+--rate-limit=<speed>: Limit download speed (e.g., 400k, 2M)
+-i=<filename>: Download multiple files listed in a file
+--mirror: Mirror a website
+
+--reject or -R: List of file suffixes to avoid downloading
+--exclude or -X: List of paths to avoid following
+--convert-links: Convert links for offline viewing
+
+
+
+Additional Requirements
+
+Asynchronous downloading for multiple files
+Proper error handling and status reporting
+Recursive downloading for website mirroring
+Link following and parsing of HTML/CSS for mirroring
+
+Learning Objectives
+
+GNU Wget functionality
+HTTP and FTP protocols
+Recursive algorithms
+Website mirroring techniques
+Link following and parsing
+File system operations
