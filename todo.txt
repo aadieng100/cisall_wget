@@ -5,13 +5,13 @@ Objective
 Recreate some functionalities of wget using a compiled language (e.g., C, Rust, Go).
 Core Functionalities
 
-Download a file given a URL
-Download a single file and save it under a different name
-Download and save the file in a specific directory
-Set the download speed, limiting the rate speed of a download
-Download a file in the background
-Download multiple files simultaneously, reading from a file containing multiple download links asynchronously
-Download an entire website, mirroring a website (main feature)
+[ok]Download a file given a URL
+[ok]Download a single file and save it under a different name
+[ok]Download and save the file in a specific directory
+[ok]Set the download speed, limiting the rate speed of a download
+[]Download a file in the background
+[ok]Download multiple files simultaneously, reading from a file containing multiple download links asynchronously
+[]Download an entire website, mirroring a website (main feature)
 
 Usage
 The program should accept a URL as an argument:
