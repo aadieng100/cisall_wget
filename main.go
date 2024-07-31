@@ -14,47 +14,23 @@ import (
 	"time"
 )
 
-type RateLimiter struct {
-	rate       float64 // bytes per second
-	bucketSize float64
-	tokens     float64
-	lastRefill time.Time
-}
-
-func NewRateLimiter(rate float64) *RateLimiter {
-	return &RateLimiter{
-		rate:       rate,
-		bucketSize: rate,
-		tokens:     rate,
-		lastRefill: time.Now(),
-	}
-}
-
-func (rl *RateLimiter) Wait(n int) {
-	rl.refill()
-	if float64(n) > rl.tokens {
-		time.Sleep(time.Duration((float64(n) - rl.tokens) / rl.rate * float64(time.Second)))
-	}
-	rl.tokens -= float64(n)
-}
-
-func (rl *RateLimiter) refill() {
-	now := time.Now()
-	timePassed := now.Sub(rl.lastRefill)
-	rl.tokens += rl.rate * timePassed.Seconds()
-	if rl.tokens > rl.bucketSize {
-		rl.tokens = rl.bucketSize
-	}
-	rl.lastRefill = now
-}
-
-func main() {
-	var (
+var (
 		outputDir  string
 		outputName string
 		rateLimit  string
 		inputFile  string
 	)
+//TODO: add the flag -B to download in background 
+//TODO: add --mirror the functionality to mirror complete website
+//TODO: Partion the code into module for good practice 
+//TODO: improve the progress bar
+//TODO: add --conver-links()
+//TODO: --reject or -R()
+//TODO: --exclude or -X()
+//TODO: Proper error handling
+//TODO: recursive download for mirror website
+//TODO: link following parsing of HTML/CSS for mirroring
+func main() {
 
 	flag.StringVar(&outputDir, "P", ".", "Directory to save the downloaded file(s)")
 	flag.StringVar(&outputName, "O", "", "Save file under a different name (only for single file download)")
@@ -206,6 +182,40 @@ func parseRateLimit(rateLimit string) (float64, error) {
 	default:
 		return 0, fmt.Errorf("invalid rate limit unit: %s", unit)
 	}
+}
+
+type RateLimiter struct {
+	rate       float64 // bytes per second
+	bucketSize float64
+	tokens     float64
+	lastRefill time.Time
+}
+
+func NewRateLimiter(rate float64) *RateLimiter {
+	return &RateLimiter{
+		rate:       rate,
+		bucketSize: rate,
+		tokens:     rate,
+		lastRefill: time.Now(),
+	}
+}
+
+func (rl *RateLimiter) Wait(n int) {
+	rl.refill()
+	if float64(n) > rl.tokens {
+		time.Sleep(time.Duration((float64(n) - rl.tokens) / rl.rate * float64(time.Second)))
+	}
+	rl.tokens -= float64(n)
+}
+
+func (rl *RateLimiter) refill() {
+	now := time.Now()
+	timePassed := now.Sub(rl.lastRefill)
+	rl.tokens += rl.rate * timePassed.Seconds()
+	if rl.tokens > rl.bucketSize {
+		rl.tokens = rl.bucketSize
+	}
+	rl.lastRefill = now
 }
 
 func downloadFile(url, outputDir, outputName, rateLimit string) error {

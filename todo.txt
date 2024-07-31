@@ -40,7 +40,7 @@ Flags
 [ok]--rate-limit=<speed>: Limit download speed (e.g., 400k, 2M)
 [ok]-i=<filename>: Download multiple files listed in a file
 []--mirror: Mirror a website
-
+bonus
 []--reject or -R: List of file suffixes to avoid downloading
 []--exclude or -X: List of paths to avoid following
 []--convert-links: Convert links for offline viewing
@@ -49,10 +49,10 @@ Flags
 
 Additional Requirements
 
-Asynchronous downloading for multiple files
-Proper error handling and status reporting
-Recursive downloading for website mirroring
-Link following and parsing of HTML/CSS for mirroring
+[ok]Asynchronous downloading for multiple files
+[]Proper error handling and status reporting
+[]Recursive downloading for website mirroring
+[]Link following and parsing of HTML/CSS for mirroring
 
 Learning Objectives
 
