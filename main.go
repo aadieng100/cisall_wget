@@ -12,6 +12,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"net/url"
+	"path"
+	"regexp"
+	"io/ioutil"
+	"golang.org/x/net/html"
+
 )
 
 var (
@@ -19,26 +25,54 @@ var (
 		outputName string
 		rateLimit  string
 		inputFile  string
+		mirror bool
+		convertLinks bool
 	)
-//TODO: add the flag -B to download in background 
-//TODO: add --mirror the functionality to mirror complete website
-//TODO: Partion the code into module for good practice 
-//TODO: improve the progress bar
-//TODO: add --conver-links()
-//TODO: --reject or -R()
-//TODO: --exclude or -X()
-//TODO: Proper error handling
-//TODO: recursive download for mirror website
-//TODO: link following parsing of HTML/CSS for mirroring
+	// MirrorOptions contient les options pour le mirroring
+type MirrorOptions struct {
+    Reject             []string
+    ExcludeDirectories []string
+    ConvertLinks       bool
+    RateLimit          float64
+}
+
 func main() {
 
 	flag.StringVar(&outputDir, "P", ".", "Directory to save the downloaded file(s)")
 	flag.StringVar(&outputName, "O", "", "Save file under a different name (only for single file download)")
 	flag.StringVar(&rateLimit, "rate-limit", "", "Limit the download speed (e.g., 100k, 1M)")
 	flag.StringVar(&inputFile, "i", "", "File containing list of URLs to download")
+	flag.BoolVar(&mirror, "mirror", false, "Mirror entire website")
+	flag.BoolVar(&convertLinks, "convert-links", false, "Convert links in downloaded HTML files")
+
 	flag.Parse()
 
-	if inputFile != "" {
+	
+    
+	rateLimitValue, err := parseRateLimit(rateLimit)
+	if err != nil {
+		fmt.Printf("Error parsing rate limit: %v\n", err)
+		os.Exit(1)
+	}
+
+	if mirror {
+		if flag.NArg() != 1 {
+			fmt.Println("Usage for mirroring: go run . --mirror <url>")
+			os.Exit(1)
+		}
+		url := flag.Arg(0)
+		options := &MirrorOptions{
+			Reject:             []string{".pdf", ".zip"},
+			ExcludeDirectories: []string{"/admin", "/private"},
+			ConvertLinks:       true,
+			RateLimit:          rateLimitValue,
+		}
+		err := mirrorWebsite(url, outputDir, options)
+		if err != nil {
+			fmt.Printf("Error mirroring website: %v\n", err)
+			os.Exit(1)
+		}
+	} else if  inputFile != "" {
 		err := downloadMultipleFiles(inputFile, outputDir, rateLimit)
 		if err != nil {
 			fmt.Printf("Error downloading files: %v\n", err)
@@ -52,11 +86,263 @@ func main() {
 			os.Exit(1)
 		}
 	} else {
-		fmt.Println("Usage: go run . [flags] <url> or go run . -i=<input_file>")
+		fmt.Println("Usage:")
+		fmt.Println("  Single file: go run . [flags] <url>")
+		fmt.Println("  Multiple files: go run . -i=<input_file>")
+		fmt.Println("  Mirror website: go run . --mirror <url>")
 		flag.PrintDefaults()
 		os.Exit(1)
 	}
 }
+
+// mirrorWebsite est la fonction principale pour le mirroring
+func mirrorWebsite(urlStr string, outputDir string, options *MirrorOptions) error {
+    baseURL, err := url.Parse(urlStr)
+    if err != nil {
+        return fmt.Errorf("parsing base URL: %w", err)
+    }
+
+    client := &http.Client{}
+    visited := make(map[string]bool)
+
+    err = mirrorPage(client, baseURL, baseURL, outputDir, options, visited)
+    if err != nil {
+        return fmt.Errorf("mirroring page: %w", err)
+    }
+
+    fmt.Println("Website mirroring completed successfully.")
+    return nil
+}
+
+// mirrorPage télécharge une page et ses ressources liées
+func mirrorPage(client *http.Client, baseURL, currentURL *url.URL, outputDir string, options *MirrorOptions, visited map[string]bool) error {
+    if visited[currentURL.String()] {
+        return nil
+    }
+    visited[currentURL.String()] = true
+
+    fmt.Printf("Downloading: %s\n", currentURL)
+
+    resp, err := client.Get(currentURL.String())
+    if err != nil {
+        return fmt.Errorf("getting page: %w", err)
+    }
+    defer resp.Body.Close()
+
+    if resp.StatusCode != http.StatusOK {
+        return fmt.Errorf("HTTP status: %s", resp.Status)
+    }
+
+    filePath := urlToFilePath(currentURL, baseURL, outputDir)
+    if err := os.MkdirAll(filepath.Dir(filePath), 0755); err != nil {
+        return fmt.Errorf("creating directories: %w", err)
+    }
+
+    file, err := os.Create(filePath)
+    if err != nil {
+        return fmt.Errorf("creating file: %w", err)
+    }
+    defer file.Close()
+
+    _, err = io.Copy(file, resp.Body)
+    if err != nil {
+        return fmt.Errorf("writing file: %w", err)
+    }
+
+    if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+        doc, err := html.Parse(resp.Body)
+        if err != nil {
+            return fmt.Errorf("parsing HTML: %w", err)
+        }
+
+        err = downloadLinkedResources(client, baseURL, currentURL, doc, outputDir, options, visited)
+        if err != nil {
+            return fmt.Errorf("downloading linked resources: %w", err)
+        }
+
+        if options.ConvertLinks {
+            err = convertLinksInFile(filePath, baseURL, currentURL)
+            if err != nil {
+                return fmt.Errorf("converting links: %w", err)
+            }
+        }
+    }
+
+    return nil
+}
+
+// downloadLinkedResources télécharge les ressources liées dans une page HTML
+func downloadLinkedResources(client *http.Client, baseURL, currentURL *url.URL, doc *html.Node, outputDir string, options *MirrorOptions, visited map[string]bool) error {
+    var wg sync.WaitGroup
+    errors := make(chan error, 100)
+
+    var f func(*html.Node)
+    f = func(n *html.Node) {
+        if n.Type == html.ElementNode {
+            var attr string
+            switch n.Data {
+            case "a", "link":
+                attr = "href"
+            case "img", "script", "iframe":
+                attr = "src"
+            }
+
+            if attr != "" {
+                for _, a := range n.Attr {
+                    if a.Key == attr {
+                        wg.Add(1)
+                        go func(href string) {
+                            defer wg.Done()
+                            resourceURL, err := currentURL.Parse(href)
+                            if err != nil {
+                                errors <- fmt.Errorf("parsing resource URL: %w", err)
+                                return
+                            }
+
+                            if shouldDownload(resourceURL, baseURL, options) {
+                                err := mirrorPage(client, baseURL, resourceURL, outputDir, options, visited)
+                                if err != nil {
+                                    errors <- fmt.Errorf("mirroring resource: %w", err)
+                                }
+                            }
+                        }(a.Val)
+                        break
+                    }
+                }
+            }
+        }
+        for c := n.FirstChild; c != nil; c = c.NextSibling {
+            f(c)
+        }
+    }
+    f(doc)
+
+    wg.Wait()
+    close(errors)
+
+    for err := range errors {
+        if err != nil {
+            return err
+        }
+    }
+
+    return nil
+}
+
+// shouldDownload vérifie si une ressource doit être téléchargée
+func shouldDownload(resourceURL, baseURL *url.URL, options *MirrorOptions) bool {
+    if resourceURL.Host != baseURL.Host {
+        return false
+    }
+
+    for _, ext := range options.Reject {
+        if strings.HasSuffix(resourceURL.Path, ext) {
+            return false
+        }
+    }
+
+    for _, dir := range options.ExcludeDirectories {
+        if strings.HasPrefix(resourceURL.Path, dir) {
+            return false
+        }
+    }
+
+    return true
+}
+
+// urlToFilePath convertit une URL en chemin de fichier local
+func urlToFilePath(url, baseURL *url.URL, outputDir string) string {
+    relativePath := strings.TrimPrefix(url.Path, "/")
+    if relativePath == "" || strings.HasSuffix(url.Path, "/") {
+        relativePath += "index.html"
+    }
+    return filepath.Join(outputDir, relativePath)
+}
+
+// convertLinksInFile convertit les liens dans un fichier HTML
+func convertLinksInFile(filePath string, baseURL, currentURL *url.URL) error {
+    // Lire le contenu du fichier
+    content, err := ioutil.ReadFile(filePath)
+    if err != nil {
+        return fmt.Errorf("error reading file: %w", err)
+    }
+
+    // Convertir les liens dans le contenu
+    newContent := convertHTMLLinks(string(content), baseURL, currentURL)
+    newContent = convertCSSLinks(newContent, baseURL, currentURL)
+
+    // Écrire le nouveau contenu dans le fichier
+    err = ioutil.WriteFile(filePath, []byte(newContent), 0644)
+    if err != nil {
+        return fmt.Errorf("error writing file: %w", err)
+    }
+
+    return nil
+}
+
+func convertHTMLLinks(content string, baseURL, currentURL *url.URL) string {
+    // Regex pour trouver les liens dans les attributs HTML
+    re := regexp.MustCompile(`(href|src)=['"](.*?)['"]`)
+    return re.ReplaceAllStringFunc(content, func(match string) string {
+        parts := re.FindStringSubmatch(match)
+        attr := parts[1]
+        link := parts[2]
+        newLink := convertURL(link, baseURL, currentURL)
+        return fmt.Sprintf(`%s="%s"`, attr, newLink)
+    })
+}
+
+func convertCSSLinks(content string, baseURL, currentURL *url.URL) string {
+    // Regex pour trouver les URLs dans le CSS
+    re := regexp.MustCompile(`url\(['"]?(.*?)['"]?\)`)
+    return re.ReplaceAllStringFunc(content, func(match string) string {
+        parts := re.FindStringSubmatch(match)
+        link := parts[1]
+        newLink := convertURL(link, baseURL, currentURL)
+        return fmt.Sprintf(`url("%s")`, newLink)
+    })
+}
+
+func convertURL(link string, baseURL, currentURL *url.URL) string {
+    // Ignorer les liens qui sont déjà relatifs ou des ancres
+    if strings.HasPrefix(link, "#") || isRelativePath(link) {
+        return link
+    }
+
+    linkURL, err := url.Parse(link)
+    if err != nil {
+        // Si on ne peut pas parser l'URL, on la laisse telle quelle
+        return link
+    }
+
+    // Si le lien est sur le même domaine, on le convertit en chemin relatif
+    if linkURL.Host == baseURL.Host {
+        relativePath, err := filepath.Rel(path.Dir(currentURL.Path), linkURL.Path)
+        if err == nil {
+            return relativePath
+        }
+    }
+
+    // Sinon, on laisse le lien tel quel
+    return link
+}
+
+func isRelativePath(path string) bool {
+    return !strings.HasPrefix(path, "/") && !strings.Contains(path, "://")
+}
+
+
+//TODO: add the flag -B to download in background 
+//TODO: add --mirror the functionality to mirror complete website
+//TODO: Partion the code into module for good practice 
+//TODO: improve the progress bar
+//TODO: add --conver-links()
+//TODO: --reject or -R()
+//TODO: --exclude or -X()
+//TODO: Proper error handling
+//TODO: recursive download for mirror website
+//TODO: link following parsing of HTML/CSS for mirroring
+
 
 func downloadMultipleFiles(inputFile, outputDir, rateLimit string) error {
 	file, err := os.Open(inputFile)
